@@ -1,0 +1,397 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Rayna College Trip Planner Design System
+   A vibrant travel-inspired aesthetic for school trip management
+   All colors in HSL format
+*/
+
+@layer base {
+  :root {
+    /* Core palette - warm and inviting */
+    --background: 200 20% 98%;
+    --foreground: 200 50% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 200 50% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 200 50% 10%;
+
+    /* Sky blue primary - travel inspired */
+    --primary: 199 89% 48%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Warm sand secondary */
+    --secondary: 40 30% 96%;
+    --secondary-foreground: 200 50% 10%;
+
+    --muted: 200 20% 96%;
+    --muted-foreground: 200 15% 45%;
+
+    --accent: 173 80% 94%;
+    --accent-foreground: 173 80% 30%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 200 25% 90%;
+    --input: 200 25% 90%;
+    --ring: 199 89% 48%;
+
+    --radius: 0.75rem;
+
+    /* Payment status colors */
+    --status-paid: 158 64% 42%;
+    --status-paid-foreground: 0 0% 100%;
+    --status-paid-bg: 158 60% 94%;
+
+    --status-pending: 38 92% 50%;
+    --status-pending-foreground: 0 0% 100%;
+    --status-pending-bg: 38 100% 95%;
+
+    --status-failed: 0 84% 60%;
+    --status-failed-foreground: 0 0% 100%;
+    --status-failed-bg: 0 84% 95%;
+
+    /* Trip status colors - adventure themed */
+    --status-upcoming: 199 89% 48%;
+    --status-upcoming-foreground: 0 0% 100%;
+    --status-upcoming-bg: 199 89% 95%;
+
+    --status-ongoing: 158 64% 42%;
+    --status-ongoing-foreground: 0 0% 100%;
+    --status-ongoing-bg: 158 60% 94%;
+
+    --status-completed: 173 80% 40%;
+    --status-completed-foreground: 0 0% 100%;
+    --status-completed-bg: 173 80% 95%;
+
+    --status-cancelled: 0 84% 60%;
+    --status-cancelled-foreground: 0 0% 100%;
+    --status-cancelled-bg: 0 84% 95%;
+
+    /* Dark sidebar with travel vibes */
+    --sidebar-background: 200 50% 12%;
+    --sidebar-foreground: 200 20% 98%;
+    --sidebar-primary: 199 89% 48%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 199 40% 22%;
+    --sidebar-accent-foreground: 200 20% 98%;
+    --sidebar-border: 200 40% 18%;
+    --sidebar-ring: 199 89% 48%;
+    --sidebar-muted: 200 20% 60%;
+
+    /* Surface elevation shadows */
+    --shadow-sm: 0 1px 2px 0 hsl(200 50% 10% / 0.05);
+    --shadow-md: 0 4px 6px -1px hsl(200 50% 10% / 0.07), 0 2px 4px -2px hsl(200 50% 10% / 0.05);
+    --shadow-lg: 0 10px 15px -3px hsl(200 50% 10% / 0.08), 0 4px 6px -4px hsl(200 50% 10% / 0.05);
+  }
+
+  .dark {
+    --background: 200 50% 6%;
+    --foreground: 200 20% 98%;
+
+    --card: 200 50% 8%;
+    --card-foreground: 200 20% 98%;
+
+    --popover: 200 50% 8%;
+    --popover-foreground: 200 20% 98%;
+
+    --primary: 199 89% 55%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 200 40% 17%;
+    --secondary-foreground: 200 20% 98%;
+
+    --muted: 200 40% 17%;
+    --muted-foreground: 200 20% 60%;
+
+    --accent: 199 50% 18%;
+    --accent-foreground: 199 89% 70%;
+
+    --destructive: 0 63% 31%;
+    --destructive-foreground: 200 20% 98%;
+
+    --border: 200 40% 17%;
+    --input: 200 40% 17%;
+    --ring: 199 89% 55%;
+
+    --status-paid: 158 64% 42%;
+    --status-paid-foreground: 0 0% 100%;
+    --status-paid-bg: 158 40% 15%;
+
+    --status-pending: 38 80% 45%;
+    --status-pending-foreground: 0 0% 100%;
+    --status-pending-bg: 38 40% 15%;
+
+    --status-failed: 0 84% 50%;
+    --status-failed-foreground: 0 0% 100%;
+    --status-failed-bg: 0 40% 15%;
+
+    --sidebar-background: 200 50% 8%;
+    --sidebar-foreground: 200 20% 98%;
+    --sidebar-primary: 199 89% 55%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 199 50% 18%;
+    --sidebar-accent-foreground: 199 89% 70%;
+    --sidebar-border: 200 40% 17%;
+    --sidebar-ring: 199 89% 55%;
+
+    --shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.3);
+    --shadow-md: 0 4px 6px -1px hsl(0 0% 0% / 0.4), 0 2px 4px -2px hsl(0 0% 0% / 0.3);
+    --shadow-lg: 0 10px 15px -3px hsl(0 0% 0% / 0.5), 0 4px 6px -4px hsl(0 0% 0% / 0.3);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar {
+    @apply w-2;
+  }
+
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-muted-foreground/30;
+  }
+}
+
+@layer utilities {
+  /* Surface cards with elevation */
+  .surface-card {
+    @apply bg-card text-card-foreground rounded-lg border;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .surface-card-elevated {
+    @apply bg-card text-card-foreground rounded-lg border;
+    box-shadow: var(--shadow-md);
+  }
+
+  /* Money amount styling */
+  .text-money {
+    @apply font-semibold tabular-nums tracking-tight;
+  }
+
+  /* Status badge base */
+  .status-badge {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium;
+  }
+
+  /* Interactive row hover */
+  .interactive-row {
+    @apply transition-colors hover:bg-accent/50 cursor-pointer;
+  }
+
+  /* Stats card */
+  .stats-card {
+    @apply surface-card p-6;
+  }
+
+  /* Sidebar muted text */
+  .sidebar-muted {
+    color: hsl(var(--sidebar-muted));
+  }
+
+  /* === ANIMATIONS === */
+
+  /* Fade in animation */
+  .animate-fade-in {
+    animation: fadeIn 0.5s ease-out forwards;
+  }
+
+  /* Slide up animation */
+  .animate-slide-up {
+    animation: slideUp 0.4s ease-out forwards;
+  }
+
+  /* Scale in animation */
+  .animate-scale-in {
+    animation: scaleIn 0.3s ease-out forwards;
+  }
+
+  /* Bounce animation for icons */
+  .animate-bounce-slow {
+    animation: bounceSlow 2s ease-in-out infinite;
+  }
+
+  /* Pulse glow animation */
+  .animate-pulse-glow {
+    animation: pulseGlow 2s ease-in-out infinite;
+  }
+
+  /* Float animation */
+  .animate-float {
+    animation: float 3s ease-in-out infinite;
+  }
+
+  /* Shimmer effect for loading */
+  .animate-shimmer {
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+  }
+
+  /* Gradient text */
+  .text-gradient {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-sky-500 via-teal-500 to-emerald-500;
+  }
+
+  /* Gradient border */
+  .border-gradient {
+    border: 2px solid transparent;
+    background: linear-gradient(white, white) padding-box,
+                linear-gradient(135deg, #0ea5e9, #14b8a6) border-box;
+  }
+
+  .dark .border-gradient {
+    background: linear-gradient(hsl(200 50% 8%), hsl(200 50% 8%)) padding-box,
+                linear-gradient(135deg, #0ea5e9, #14b8a6) border-box;
+  }
+
+  /* Hover lift effect */
+  .hover-lift {
+    @apply transition-all duration-300;
+  }
+  .hover-lift:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 20px -8px rgba(14, 165, 233, 0.3);
+  }
+
+  /* Card hover glow */
+  .hover-glow {
+    @apply transition-all duration-300;
+  }
+  .hover-glow:hover {
+    box-shadow: 0 0 20px rgba(14, 165, 233, 0.2);
+  }
+
+  /* Button gradient */
+  .btn-gradient {
+    @apply bg-gradient-to-r from-sky-500 to-teal-500 text-white font-semibold;
+    @apply transition-all duration-300;
+  }
+  .btn-gradient:hover {
+    @apply from-sky-600 to-teal-600;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 16px -4px rgba(14, 165, 233, 0.4);
+  }
+
+  /* Success pulse */
+  .success-pulse {
+    animation: successPulse 0.6s ease-out;
+  }
+
+  /* Stagger children animation */
+  .stagger-children > * {
+    opacity: 0;
+    animation: slideUp 0.4s ease-out forwards;
+  }
+  .stagger-children > *:nth-child(1) { animation-delay: 0.05s; }
+  .stagger-children > *:nth-child(2) { animation-delay: 0.1s; }
+  .stagger-children > *:nth-child(3) { animation-delay: 0.15s; }
+  .stagger-children > *:nth-child(4) { animation-delay: 0.2s; }
+  .stagger-children > *:nth-child(5) { animation-delay: 0.25s; }
+  .stagger-children > *:nth-child(6) { animation-delay: 0.3s; }
+
+  /* Dark mode hover adjustments */
+  .dark .hover-lift:hover {
+    box-shadow: 0 12px 20px -8px rgba(14, 165, 233, 0.4);
+  }
+
+  .dark .hover-glow:hover {
+    box-shadow: 0 0 25px rgba(14, 165, 233, 0.3);
+  }
+
+  /* Dark mode table header gradients */
+  .dark .bg-gradient-to-r.from-sky-50 {
+    --tw-gradient-from: hsl(199 50% 15%);
+  }
+  .dark .bg-gradient-to-r.from-violet-50 {
+    --tw-gradient-from: hsl(259 50% 15%);
+  }
+  .dark .bg-gradient-to-r.from-amber-50 {
+    --tw-gradient-from: hsl(38 50% 15%);
+  }
+  .dark .bg-gradient-to-r.from-teal-50 {
+    --tw-gradient-from: hsl(173 50% 15%);
+  }
+  .dark .bg-gradient-to-r.from-rose-50 {
+    --tw-gradient-from: hsl(350 50% 15%);
+  }
+}
+
+/* Keyframes */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bounceSlow {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(14, 165, 233, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(14, 165, 233, 0.6);
+  }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-10px) rotate(5deg); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes successPulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
