@@ -32,6 +32,7 @@ export interface UpdateSchoolRequest {
 // Trip DTOs
 export interface TripDTO {
   id: string;
+  bookingId?: string;
   name: string;
   destination: string;
   description?: string | null;
@@ -39,13 +40,19 @@ export interface TripDTO {
   returnDate: string;
   costPerStudent: number;
   currency: string;
+  emiEnabled?: boolean;
+  emiMonths?: number | null;
   status: TripStatus;
   paymentsCount?: number;
+  totalCost?: number;
+  collectedAmount?: number;
+  pendingAmount?: number;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CreateTripRequest {
+  bookingId?: string;
   name: string;
   destination: string;
   description?: string | null;
@@ -53,9 +60,12 @@ export interface CreateTripRequest {
   returnDate: string;
   costPerStudent: number;
   currency?: string;
+  emiEnabled?: boolean;
+  emiMonths?: number | null;
 }
 
 export interface UpdateTripRequest {
+  bookingId?: string;
   name?: string;
   destination?: string;
   description?: string | null;
@@ -63,6 +73,8 @@ export interface UpdateTripRequest {
   returnDate?: string;
   costPerStudent?: number;
   currency?: string;
+  emiEnabled?: boolean;
+  emiMonths?: number | null;
   status?: TripStatus;
 }
 

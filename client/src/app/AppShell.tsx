@@ -164,7 +164,7 @@ export default function AppShell({ children }: AppShellProps) {
       {/* Main content */}
       <main
         className={cn(
-          "flex-1 transition-all duration-300 ease-in-out",
+          "flex-1 transition-all duration-300 ease-in-out min-w-0 overflow-hidden",
           sidebarOpen ? "md:ml-64" : "md:ml-16"
         )}
       >
@@ -180,7 +180,7 @@ export default function AppShell({ children }: AppShellProps) {
         </header>
 
         {/* Page content */}
-        <div className="p-4 md:p-6 lg:p-8">{children}</div>
+        <div className="p-4 md:p-6 lg:p-8 w-full max-w-full overflow-x-hidden">{children}</div>
       </main>
     </div>
   );

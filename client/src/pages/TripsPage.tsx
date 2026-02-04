@@ -27,6 +27,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Plus,
   Search,
@@ -39,6 +53,8 @@ import {
   Clock,
   CheckCircle,
   XCircle,
+  Download,
+  CreditCard,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import type { TripDTO, CreateTripRequest, TripStatus } from "@/types/trippay";
@@ -54,12 +70,22 @@ function formatCurrency(amount: number, currency = "USD") {
 function formatDateRange(start: string, end: string) {
   const startDate = new Date(start);
   const endDate = new Date(end);
-  const options: Intl.DateTimeFormatOptions = {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  };
-  return `${startDate.toLocaleDateString("en-US", options)} - ${endDate.toLocaleDateString("en-US", options)}`;
+
+  const startMonth = startDate.toLocaleDateString("en-US", { month: "short" });
+  const endMonth = endDate.toLocaleDateString("en-US", { month: "short" });
+  const startDay = startDate.getDate();
+  const endDay = endDate.getDate();
+  const startYear = startDate.getFullYear();
+  const endYear = endDate.getFullYear();
+
+  // Compact format: "Feb 9-19, 2026" or "Feb 9 - Mar 5, 2026"
+  if (startYear === endYear) {
+    if (startMonth === endMonth) {
+      return `${startMonth} ${startDay}-${endDay}, ${startYear}`;
+    }
+    return `${startMonth} ${startDay} - ${endMonth} ${endDay}, ${startYear}`;
+  }
+  return `${startMonth} ${startDay}, ${startYear} - ${endMonth} ${endDay}, ${endYear}`;
 }
 
 function getStatusBadge(status: TripStatus) {
@@ -103,6 +129,7 @@ export default function TripsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTrip, setEditingTrip] = useState<TripDTO | null>(null);
   const [formData, setFormData] = useState<CreateTripRequest>({
+    bookingId: "",
     name: "",
     destination: "",
     description: "",
@@ -110,7 +137,10 @@ export default function TripsPage() {
     returnDate: "",
     costPerStudent: 0,
     currency: "USD",
+    emiEnabled: false,
+    emiMonths: null,
   });
+  const [customEmiMonths, setCustomEmiMonths] = useState<string>("");
 
   const { toast } = useToast();
   const { data, isLoading } = useTripsList({ page, limit: 10, search });
@@ -122,6 +152,7 @@ export default function TripsPage() {
     if (trip) {
       setEditingTrip(trip);
       setFormData({
+        bookingId: trip.bookingId || "",
         name: trip.name,
         destination: trip.destination,
         description: trip.description || "",
@@ -129,10 +160,18 @@ export default function TripsPage() {
         returnDate: trip.returnDate.split("T")[0],
         costPerStudent: trip.costPerStudent,
         currency: trip.currency,
+        emiEnabled: trip.emiEnabled || false,
+        emiMonths: trip.emiMonths || null,
       });
+      if (trip.emiMonths && ![3, 4].includes(trip.emiMonths)) {
+        setCustomEmiMonths(trip.emiMonths.toString());
+      } else {
+        setCustomEmiMonths("");
+      }
     } else {
       setEditingTrip(null);
       setFormData({
+        bookingId: "",
         name: "",
         destination: "",
         description: "",
@@ -140,7 +179,10 @@ export default function TripsPage() {
         returnDate: "",
         costPerStudent: 0,
         currency: "USD",
+        emiEnabled: false,
+        emiMonths: null,
       });
+      setCustomEmiMonths("");
     }
     setIsModalOpen(true);
   };
@@ -190,8 +232,61 @@ export default function TripsPage() {
   const ongoingCount = data?.data?.filter((t) => t.status === "ONGOING").length || 0;
   const totalRevenue = data?.data?.reduce((acc, t) => acc + t.costPerStudent * (t.paymentsCount || 0), 0) || 0;
 
+  // Excel download function
+  const downloadExcel = (trip: TripDTO) => {
+    const headers = [
+      "Trip Name",
+      "Booking ID",
+      "Destination",
+      "Departure Date",
+      "Return Date",
+      "Cost",
+      "Currency",
+      "EMI Enabled",
+      "EMI Months",
+      "Status",
+      "Total Students",
+      "Total Cost",
+      "Collected Amount",
+      "Pending Amount",
+    ];
+
+    const row = [
+      trip.name,
+      trip.bookingId || "N/A",
+      trip.destination,
+      trip.departureDate.split("T")[0],
+      trip.returnDate.split("T")[0],
+      trip.costPerStudent,
+      trip.currency,
+      trip.emiEnabled ? "Yes" : "No",
+      trip.emiMonths || "N/A",
+      trip.status,
+      trip.paymentsCount || 0,
+      trip.totalCost || 0,
+      trip.collectedAmount || 0,
+      trip.pendingAmount || 0,
+    ];
+
+    // Create CSV content
+    const csvContent = [
+      headers.join(","),
+      row.map((val) => `"${val}"`).join(","),
+    ].join("\n");
+
+    // Create and download file
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `trip_${trip.name.replace(/\s+/g, "_")}_${new Date().toISOString().split("T")[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+
+    toast({ title: "Excel file downloaded successfully!" });
+  };
+
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 animate-fade-in w-full max-w-full overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -210,7 +305,7 @@ export default function TripsPage() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-4 stagger-children">
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4 stagger-children w-full">
         <Card className="hover-lift border-l-4 border-l-teal-500">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Trips</CardTitle>
@@ -262,7 +357,7 @@ export default function TripsPage() {
       </div>
 
       {/* Content */}
-      <Card className="animate-slide-up hover-glow">
+      <Card className="animate-slide-up hover-glow overflow-hidden w-full max-w-full">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <span>🗺️</span> All Trips
@@ -271,9 +366,9 @@ export default function TripsPage() {
             {data?.total || 0} trips scheduled
           </p>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {/* Search */}
-          <div className="mb-4">
+          <div className="mb-4 px-6 pt-2">
             <div className="relative max-w-sm">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -286,16 +381,20 @@ export default function TripsPage() {
           </div>
 
           {/* Table */}
-          <div className="rounded-md border overflow-hidden">
+          <div className="overflow-x-auto overflow-y-auto max-h-[50vh] border-t">
             <Table>
-              <TableHeader className="bg-gradient-to-r from-teal-50 to-sky-50">
+              <TableHeader className="bg-gradient-to-r from-teal-50 to-sky-50 sticky top-0 z-10">
                 <TableRow>
-                  <TableHead>Trip Name</TableHead>
-                  <TableHead>Destination</TableHead>
-                  <TableHead>Dates</TableHead>
-                  <TableHead>Cost</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="whitespace-nowrap">Trip Name</TableHead>
+                  <TableHead className="whitespace-nowrap">Booking ID</TableHead>
+                  <TableHead className="whitespace-nowrap">Destination</TableHead>
+                  <TableHead className="whitespace-nowrap">Dates</TableHead>
+                  <TableHead className="whitespace-nowrap">Cost</TableHead>
+                  <TableHead className="whitespace-nowrap">Total Cost</TableHead>
+                  <TableHead className="whitespace-nowrap">Collected</TableHead>
+                  <TableHead className="whitespace-nowrap">Pending</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap text-right sticky right-0 bg-gradient-to-r from-teal-50 to-sky-50">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -303,11 +402,15 @@ export default function TripsPage() {
                   [...Array(5)].map((_, i) => (
                     <TableRow key={i}>
                       <TableCell><Skeleton className="h-4 w-40" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-20" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-32" /></TableCell>
-                      <TableCell><Skeleton className="h-4 w-40" /></TableCell>
-                      <TableCell><Skeleton className="h-4 w-20" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-16" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-16" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-16" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                       <TableCell><Skeleton className="h-6 w-20" /></TableCell>
-                      <TableCell><Skeleton className="h-4 w-20" /></TableCell>
+                      <TableCell className="sticky right-0 bg-white"><Skeleton className="h-4 w-20" /></TableCell>
                     </TableRow>
                   ))
                 ) : data?.data && data.data.length > 0 ? (
@@ -333,39 +436,79 @@ export default function TripsPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          <MapPin className="h-4 w-4 text-teal-500" />
-                          <span>{trip.destination}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2 text-sm">
-                          <Calendar className="h-4 w-4 text-sky-500" />
-                          {formatDateRange(trip.departureDate, trip.returnDate)}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-lg font-bold text-teal-600">
-                          {formatCurrency(trip.costPerStudent, trip.currency)}
+                        <span className="text-sm font-mono bg-gray-100 px-2 py-1 rounded">
+                          {trip.bookingId || "N/A"}
                         </span>
-                        <span className="text-xs text-muted-foreground ml-1">/ student</span>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2 whitespace-nowrap">
+                          <MapPin className="h-4 w-4 text-teal-500 flex-shrink-0" />
+                          <span className="truncate max-w-[150px]">{trip.destination}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2 text-sm whitespace-nowrap">
+                          <Calendar className="h-4 w-4 text-sky-500 flex-shrink-0" />
+                          <span>{formatDateRange(trip.departureDate, trip.returnDate)}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div>
+                          <span className="text-lg font-bold text-teal-600">
+                            {formatCurrency(trip.costPerStudent, trip.currency)}
+                          </span>
+                          {trip.emiEnabled && trip.emiMonths && (
+                            <div className="flex items-center gap-1 mt-1">
+                              <CreditCard className="h-3 w-3 text-purple-500" />
+                              <span className="text-xs text-purple-600">
+                                {trip.emiMonths} EMI
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <span className="font-semibold text-gray-700">
+                          {formatCurrency(trip.totalCost || 0, trip.currency)}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="font-semibold text-emerald-600">
+                          {formatCurrency(trip.collectedAmount || 0, trip.currency)}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="font-semibold text-amber-600">
+                          {formatCurrency(trip.pendingAmount || 0, trip.currency)}
+                        </span>
                       </TableCell>
                       <TableCell>{getStatusBadge(trip.status)}</TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
+                      <TableCell className="text-right sticky right-0 bg-white">
+                        <div className="flex justify-end gap-1">
                           <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => openModal(trip)}
                             className="hover:bg-teal-100"
+                            title="Edit"
                           >
                             <Pencil className="h-4 w-4 text-teal-600" />
                           </Button>
                           <Button
                             variant="ghost"
                             size="icon"
+                            onClick={() => downloadExcel(trip)}
+                            className="hover:bg-sky-100"
+                            title="Download Excel"
+                          >
+                            <Download className="h-4 w-4 text-sky-600" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             onClick={() => handleDelete(trip.id)}
                             className="hover:bg-rose-100"
+                            title="Delete"
                           >
                             <Trash2 className="h-4 w-4 text-destructive" />
                           </Button>
@@ -375,7 +518,7 @@ export default function TripsPage() {
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-12">
+                    <TableCell colSpan={10} className="text-center py-12">
                       <Plane className="h-12 w-12 text-teal-200 mx-auto mb-3" />
                       <p className="text-muted-foreground">No trips found</p>
                       <p className="text-xs text-muted-foreground mt-1">Plan your first adventure!</p>
@@ -385,6 +528,7 @@ export default function TripsPage() {
               </TableBody>
             </Table>
           </div>
+          <div className="p-4"></div>
         </CardContent>
       </Card>
 
@@ -403,7 +547,18 @@ export default function TripsPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit}>
-            <div className="space-y-4 py-4">
+            <div className="space-y-4 py-4 max-h-[60vh] overflow-y-auto pr-2">
+              <div className="space-y-2">
+                <Label htmlFor="bookingId">Booking ID</Label>
+                <Input
+                  id="bookingId"
+                  placeholder="e.g., BK-2024-001"
+                  value={formData.bookingId || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, bookingId: e.target.value })
+                  }
+                />
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="name">Trip Name</Label>
                 <Input
@@ -467,7 +622,7 @@ export default function TripsPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="cost">Cost per Student</Label>
+                  <Label htmlFor="cost">Cost</Label>
                   <Input
                     id="cost"
                     type="number"
@@ -494,6 +649,103 @@ export default function TripsPage() {
                     required
                   />
                 </div>
+              </div>
+
+              {/* EMI/Installment Section */}
+              <div className="space-y-4 p-4 border rounded-lg bg-purple-50/50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="h-5 w-5 text-purple-500" />
+                    <Label htmlFor="emiEnabled" className="font-medium">
+                      Enable Installments (EMI)
+                    </Label>
+                  </div>
+                  <Switch
+                    id="emiEnabled"
+                    checked={formData.emiEnabled || false}
+                    onCheckedChange={(checked) =>
+                      setFormData({
+                        ...formData,
+                        emiEnabled: checked,
+                        emiMonths: checked ? formData.emiMonths : null,
+                      })
+                    }
+                  />
+                </div>
+
+                {formData.emiEnabled && (
+                  <div className="space-y-3">
+                    <Label>Number of Months</Label>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant={formData.emiMonths === 3 ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => {
+                          setFormData({ ...formData, emiMonths: 3 });
+                          setCustomEmiMonths("");
+                        }}
+                        className={formData.emiMonths === 3 ? "bg-purple-600 hover:bg-purple-700" : ""}
+                      >
+                        3 Months
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={formData.emiMonths === 4 ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => {
+                          setFormData({ ...formData, emiMonths: 4 });
+                          setCustomEmiMonths("");
+                        }}
+                        className={formData.emiMonths === 4 ? "bg-purple-600 hover:bg-purple-700" : ""}
+                      >
+                        4 Months
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={formData.emiMonths !== 3 && formData.emiMonths !== 4 && formData.emiMonths ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => {
+                          if (customEmiMonths) {
+                            setFormData({ ...formData, emiMonths: parseInt(customEmiMonths) || null });
+                          } else {
+                            setFormData({ ...formData, emiMonths: null });
+                          }
+                        }}
+                        className={formData.emiMonths !== 3 && formData.emiMonths !== 4 && formData.emiMonths ? "bg-purple-600 hover:bg-purple-700" : ""}
+                      >
+                        Custom
+                      </Button>
+                    </div>
+
+                    {(formData.emiMonths !== 3 && formData.emiMonths !== 4) || customEmiMonths ? (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          min="1"
+                          max="24"
+                          placeholder="Enter months (1-24)"
+                          value={customEmiMonths}
+                          onChange={(e) => {
+                            setCustomEmiMonths(e.target.value);
+                            const months = parseInt(e.target.value);
+                            if (months >= 1 && months <= 24) {
+                              setFormData({ ...formData, emiMonths: months });
+                            }
+                          }}
+                          className="w-40"
+                        />
+                        <span className="text-sm text-muted-foreground">months</span>
+                      </div>
+                    ) : null}
+
+                    {formData.emiMonths && formData.costPerStudent > 0 && (
+                      <div className="text-sm text-purple-700 bg-purple-100 p-2 rounded">
+                        Monthly payment: {formatCurrency(formData.costPerStudent / formData.emiMonths, formData.currency || "USD")} x {formData.emiMonths} months
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             <DialogFooter>
