@@ -2,6 +2,12 @@
 
 export type PaymentStatus = "PAID" | "PENDING" | "FAILED";
 export type TripStatus = "UPCOMING" | "ONGOING" | "COMPLETED" | "CANCELLED";
+export type EmiType = "MONTHLY" | "CUSTOM_DATEWISE";
+
+export interface EmiScheduleItem {
+  date: string;
+  amount: number;
+}
 
 // School DTOs
 export interface SchoolDTO {
@@ -42,6 +48,8 @@ export interface TripDTO {
   currency: string;
   emiEnabled?: boolean;
   emiMonths?: number | null;
+  emiType?: EmiType;
+  emiSchedule?: EmiScheduleItem[] | null;
   status: TripStatus;
   paymentsCount?: number;
   totalCost?: number;
@@ -52,7 +60,7 @@ export interface TripDTO {
 }
 
 export interface CreateTripRequest {
-  bookingId?: string;
+  bookingId?: string | null;
   name: string;
   destination: string;
   description?: string | null;
@@ -62,6 +70,8 @@ export interface CreateTripRequest {
   currency?: string;
   emiEnabled?: boolean;
   emiMonths?: number | null;
+  emiType?: EmiType | null;
+  emiSchedule?: EmiScheduleItem[] | null;
 }
 
 export interface UpdateTripRequest {
@@ -75,6 +85,8 @@ export interface UpdateTripRequest {
   currency?: string;
   emiEnabled?: boolean;
   emiMonths?: number | null;
+  emiType?: EmiType;
+  emiSchedule?: EmiScheduleItem[] | null;
   status?: TripStatus;
 }
 

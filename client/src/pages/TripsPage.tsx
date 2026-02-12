@@ -5,6 +5,7 @@ import {
   useUpdateTrip,
   useDeleteTrip,
 } from "@/hooks/use-trips";
+import { tripsApi } from "@/api/trips";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -55,9 +56,12 @@ import {
   XCircle,
   Download,
   CreditCard,
+  CalendarDays,
+  Trash,
+  Loader2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import type { TripDTO, CreateTripRequest, TripStatus } from "@/types/trippay";
+import type { TripDTO, CreateTripRequest, TripStatus, EmiType, EmiScheduleItem } from "@/types/trippay";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function formatCurrency(amount: number, currency = "USD") {
@@ -139,8 +143,16 @@ export default function TripsPage() {
     currency: "USD",
     emiEnabled: false,
     emiMonths: null,
+    emiType: "MONTHLY",
+    emiSchedule: null,
   });
   const [customEmiMonths, setCustomEmiMonths] = useState<string>("");
+  const [dateWiseMode, setDateWiseMode] = useState<"manual" | "auto">("manual");
+  const [autoInstallments, setAutoInstallments] = useState<number>(3);
+  const [autoIntervalDays, setAutoIntervalDays] = useState<number>(7);
+  const [autoStartDate, setAutoStartDate] = useState<string>("");
+  const [manualSchedule, setManualSchedule] = useState<EmiScheduleItem[]>([]);
+  const [downloadingTripId, setDownloadingTripId] = useState<string | null>(null);
 
   const { toast } = useToast();
   const { data, isLoading } = useTripsList({ page, limit: 10, search });
@@ -162,12 +174,20 @@ export default function TripsPage() {
         currency: trip.currency,
         emiEnabled: trip.emiEnabled || false,
         emiMonths: trip.emiMonths || null,
+        emiType: trip.emiType || "MONTHLY",
+        emiSchedule: trip.emiSchedule || null,
       });
       if (trip.emiMonths && ![3, 4].includes(trip.emiMonths)) {
         setCustomEmiMonths(trip.emiMonths.toString());
       } else {
         setCustomEmiMonths("");
       }
+      if (trip.emiSchedule && trip.emiSchedule.length > 0) {
+        setManualSchedule(trip.emiSchedule);
+      } else {
+        setManualSchedule([]);
+      }
+      setDateWiseMode("manual");
     } else {
       setEditingTrip(null);
       setFormData({
@@ -181,8 +201,15 @@ export default function TripsPage() {
         currency: "USD",
         emiEnabled: false,
         emiMonths: null,
+        emiType: "MONTHLY",
+        emiSchedule: null,
       });
       setCustomEmiMonths("");
+      setManualSchedule([]);
+      setDateWiseMode("manual");
+      setAutoInstallments(3);
+      setAutoIntervalDays(7);
+      setAutoStartDate("");
     }
     setIsModalOpen(true);
   };
@@ -195,18 +222,60 @@ export default function TripsPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      if (editingTrip) {
-        await updateTrip.mutateAsync({ id: editingTrip.id, data: formData });
-        toast({ title: "✈️ Trip updated successfully!" });
+      // Sanitize form data before sending
+      const sanitizedData: CreateTripRequest = {
+        name: formData.name,
+        destination: formData.destination,
+        departureDate: formData.departureDate,
+        returnDate: formData.returnDate,
+        costPerStudent: formData.costPerStudent,
+        currency: formData.currency || "USD",
+        bookingId: formData.bookingId?.trim() || null,
+        description: formData.description?.trim() || null,
+        emiEnabled: formData.emiEnabled || false,
+      };
+
+      if (sanitizedData.emiEnabled) {
+        sanitizedData.emiType = formData.emiType || "MONTHLY";
+
+        if (formData.emiType === "MONTHLY") {
+          sanitizedData.emiMonths = formData.emiMonths || null;
+          sanitizedData.emiSchedule = null;
+        } else if (formData.emiType === "CUSTOM_DATEWISE") {
+          sanitizedData.emiMonths = null;
+          // Filter out incomplete schedule items
+          const validSchedule = (formData.emiSchedule || []).filter(
+            (item) => item.date && item.amount > 0
+          );
+          sanitizedData.emiSchedule = validSchedule.length > 0 ? validSchedule : null;
+        }
       } else {
-        await createTrip.mutateAsync(formData);
-        toast({ title: "✈️ Trip created successfully!" });
+        sanitizedData.emiMonths = null;
+        sanitizedData.emiType = null;
+        sanitizedData.emiSchedule = null;
+      }
+
+      if (editingTrip) {
+        await updateTrip.mutateAsync({ id: editingTrip.id, data: sanitizedData });
+        toast({ title: "Trip updated successfully!" });
+      } else {
+        await createTrip.mutateAsync(sanitizedData);
+        toast({ title: "Trip created successfully!" });
       }
       closeModal();
-    } catch (error) {
+    } catch (error: any) {
+      console.error("Trip save error:", error);
+      // Show specific validation errors if available
+      const errors = error?.errors;
+      let description = "Failed to save trip";
+      if (errors && Array.isArray(errors) && errors.length > 0) {
+        description = errors.map((e: any) => `${e.field}: ${e.message}`).join(", ");
+      } else if (error?.message) {
+        description = error.message;
+      }
       toast({
         title: "Error",
-        description: "Failed to save trip",
+        description,
         variant: "destructive",
       });
     }
@@ -232,57 +301,177 @@ export default function TripsPage() {
   const ongoingCount = data?.data?.filter((t) => t.status === "ONGOING").length || 0;
   const totalRevenue = data?.data?.reduce((acc, t) => acc + t.costPerStudent * (t.paymentsCount || 0), 0) || 0;
 
-  // Excel download function
-  const downloadExcel = (trip: TripDTO) => {
-    const headers = [
-      "Trip Name",
-      "Booking ID",
-      "Destination",
-      "Departure Date",
-      "Return Date",
-      "Cost",
-      "Currency",
-      "EMI Enabled",
-      "EMI Months",
-      "Status",
-      "Total Students",
-      "Total Cost",
-      "Collected Amount",
-      "Pending Amount",
-    ];
+  // Excel download function - downloads student-wise payment details with installment breakdown
+  const downloadExcel = async (trip: TripDTO) => {
+    setDownloadingTripId(trip.id);
+    try {
+      // Fetch trip with payment details
+      const tripDetails = await tripsApi.getTrip(trip.id) as TripDTO & { payments?: Array<{
+        id: string;
+        amount: number;
+        status: string;
+        paymentLink?: string | null;
+        linkSentAt?: string | null;
+        paidAt?: string | null;
+        student?: {
+          id: string;
+          name: string;
+          email: string;
+          school?: {
+            id: string;
+            name: string;
+          };
+        };
+      }> };
 
-    const row = [
-      trip.name,
-      trip.bookingId || "N/A",
-      trip.destination,
-      trip.departureDate.split("T")[0],
-      trip.returnDate.split("T")[0],
-      trip.costPerStudent,
-      trip.currency,
-      trip.emiEnabled ? "Yes" : "No",
-      trip.emiMonths || "N/A",
-      trip.status,
-      trip.paymentsCount || 0,
-      trip.totalCost || 0,
-      trip.collectedAmount || 0,
-      trip.pendingAmount || 0,
-    ];
+      const payments = tripDetails.payments || [];
 
-    // Create CSV content
-    const csvContent = [
-      headers.join(","),
-      row.map((val) => `"${val}"`).join(","),
-    ].join("\n");
+      if (payments.length === 0) {
+        toast({
+          title: "No payments found",
+          description: "This trip has no payment records to download.",
+          variant: "destructive",
+        });
+        return;
+      }
 
-    // Create and download file
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `trip_${trip.name.replace(/\s+/g, "_")}_${new Date().toISOString().split("T")[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+      // Get EMI schedule from trip details
+      const emiSchedule = tripDetails.emiSchedule || [];
+      const hasCustomEmi = tripDetails.emiType === "CUSTOM_DATEWISE" && emiSchedule.length > 0;
+      const hasMonthlyEmi = tripDetails.emiEnabled && tripDetails.emiMonths && tripDetails.emiMonths > 0;
 
-    toast({ title: "Excel file downloaded successfully!" });
+      // Generate monthly EMI schedule if monthly EMI is enabled
+      let monthlySchedule: { date: string; amount: number }[] = [];
+      if (hasMonthlyEmi && tripDetails.emiMonths) {
+        const monthlyAmount = trip.costPerStudent / tripDetails.emiMonths;
+        const startDate = new Date();
+        for (let i = 0; i < tripDetails.emiMonths; i++) {
+          const date = new Date(startDate);
+          date.setMonth(date.getMonth() + i);
+          monthlySchedule.push({
+            date: date.toISOString().split("T")[0],
+            amount: Math.round(monthlyAmount * 100) / 100,
+          });
+        }
+      }
+
+      const effectiveSchedule = hasCustomEmi ? emiSchedule : monthlySchedule;
+
+      // Calculate summary
+      const totalAmount = payments.reduce((sum, p) => sum + Number(p.amount), 0);
+      const paidAmount = payments.filter(p => p.status === "PAID").reduce((sum, p) => sum + Number(p.amount), 0);
+      const pendingAmount = totalAmount - paidAmount;
+      const paidCount = payments.filter(p => p.status === "PAID").length;
+      const pendingCount = payments.filter(p => p.status === "PENDING").length;
+
+      // Build CSV content
+      const csvLines: string[] = [];
+
+      // Trip Info Section
+      csvLines.push(`"TRIP PAYMENT REPORT"`);
+      csvLines.push("");
+      csvLines.push(`"Trip Name:","${trip.name}"`);
+      csvLines.push(`"Booking ID:","${trip.bookingId || 'N/A'}"`);
+      csvLines.push(`"Destination:","${trip.destination}"`);
+      csvLines.push(`"Trip Dates:","${trip.departureDate.split("T")[0]} to ${trip.returnDate.split("T")[0]}"`);
+      csvLines.push(`"Cost per Student:","${formatCurrency(trip.costPerStudent, trip.currency)}"`);
+      csvLines.push("");
+
+      // EMI/Installment Schedule Section
+      if (effectiveSchedule.length > 0) {
+        csvLines.push(`"PAYMENT SCHEDULE (${hasCustomEmi ? 'Custom Date-wise' : 'Monthly'})"`);
+        csvLines.push(`"Installment No.","Due Date","Amount"`);
+        effectiveSchedule.forEach((item, index) => {
+          csvLines.push(`"${index + 1}","${item.date}","${formatCurrency(item.amount, trip.currency)}"`);
+        });
+        csvLines.push(`"","Total:","${formatCurrency(effectiveSchedule.reduce((sum, i) => sum + i.amount, 0), trip.currency)}"`);
+        csvLines.push("");
+      }
+
+      // Summary Section
+      csvLines.push(`"COLLECTION SUMMARY"`);
+      csvLines.push(`"Total Students:","${payments.length}"`);
+      csvLines.push(`"Paid:","${paidCount}"`);
+      csvLines.push(`"Pending:","${pendingCount}"`);
+      csvLines.push(`"Total Amount:","${formatCurrency(totalAmount, trip.currency)}"`);
+      csvLines.push(`"Collected:","${formatCurrency(paidAmount, trip.currency)}"`);
+      csvLines.push(`"Pending Amount:","${formatCurrency(pendingAmount, trip.currency)}"`);
+      csvLines.push("");
+
+      // Student Payment Details Section
+      csvLines.push(`"STUDENT PAYMENT DETAILS"`);
+
+      // Create dynamic headers based on installments
+      const baseHeaders = ["S.No", "Student Name", "Email", "School", "Total Amount"];
+
+      if (effectiveSchedule.length > 0) {
+        // Add installment columns
+        effectiveSchedule.forEach((item, index) => {
+          baseHeaders.push(`Inst ${index + 1} (${item.date})`);
+        });
+      }
+
+      baseHeaders.push("Payment Status", "Paid Date");
+      csvLines.push(baseHeaders.map(h => `"${h}"`).join(","));
+
+      // Create rows for each student
+      payments.forEach((payment, index) => {
+        const row: (string | number)[] = [
+          index + 1,
+          payment.student?.name || "N/A",
+          payment.student?.email || "N/A",
+          payment.student?.school?.name || "N/A",
+          formatCurrency(Number(payment.amount), trip.currency),
+        ];
+
+        // Add installment status columns
+        if (effectiveSchedule.length > 0) {
+          // For each installment, show status based on payment
+          const isPaid = payment.status === "PAID";
+          const paidDate = payment.paidAt ? new Date(payment.paidAt) : null;
+
+          effectiveSchedule.forEach((item) => {
+            const installmentDate = new Date(item.date);
+            const today = new Date();
+
+            if (isPaid) {
+              row.push(`PAID - ${formatCurrency(item.amount, trip.currency)}`);
+            } else if (installmentDate <= today) {
+              row.push(`OVERDUE - ${formatCurrency(item.amount, trip.currency)}`);
+            } else {
+              row.push(`PENDING - ${formatCurrency(item.amount, trip.currency)}`);
+            }
+          });
+        }
+
+        row.push(
+          payment.status,
+          payment.paidAt ? new Date(payment.paidAt).toLocaleDateString() : "Not paid"
+        );
+
+        csvLines.push(row.map(val => `"${val}"`).join(","));
+      });
+
+      const csvContent = csvLines.join("\n");
+
+      // Create and download file
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${trip.name.replace(/\s+/g, "_")}_payments_${new Date().toISOString().split("T")[0]}.csv`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+
+      toast({ title: "Payment details downloaded successfully!" });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to download payment details",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloadingTripId(null);
+    }
   };
 
   return (
@@ -390,6 +579,7 @@ export default function TripsPage() {
                   <TableHead className="whitespace-nowrap">Destination</TableHead>
                   <TableHead className="whitespace-nowrap">Dates</TableHead>
                   <TableHead className="whitespace-nowrap">Cost</TableHead>
+                  <TableHead className="whitespace-nowrap">Students</TableHead>
                   <TableHead className="whitespace-nowrap">Total Cost</TableHead>
                   <TableHead className="whitespace-nowrap">Collected</TableHead>
                   <TableHead className="whitespace-nowrap">Pending</TableHead>
@@ -406,6 +596,7 @@ export default function TripsPage() {
                       <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-32" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-16" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-12" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-16" /></TableCell>
@@ -457,15 +648,24 @@ export default function TripsPage() {
                           <span className="text-lg font-bold text-teal-600">
                             {formatCurrency(trip.costPerStudent, trip.currency)}
                           </span>
-                          {trip.emiEnabled && trip.emiMonths && (
+                          {trip.emiEnabled && (
                             <div className="flex items-center gap-1 mt-1">
                               <CreditCard className="h-3 w-3 text-purple-500" />
                               <span className="text-xs text-purple-600">
-                                {trip.emiMonths} EMI
+                                {trip.emiType === "CUSTOM_DATEWISE" && trip.emiSchedule
+                                  ? `${trip.emiSchedule.length} installments`
+                                  : trip.emiMonths
+                                  ? `${trip.emiMonths} months`
+                                  : "EMI enabled"}
                               </span>
                             </div>
                           )}
                         </div>
+                      </TableCell>
+                      <TableCell>
+                        <span className="font-semibold text-indigo-600">
+                          {trip.paymentsCount || 0}
+                        </span>
                       </TableCell>
                       <TableCell>
                         <span className="font-semibold text-gray-700">
@@ -499,9 +699,14 @@ export default function TripsPage() {
                             size="icon"
                             onClick={() => downloadExcel(trip)}
                             className="hover:bg-sky-100"
-                            title="Download Excel"
+                            title="Download Payment Details"
+                            disabled={downloadingTripId === trip.id}
                           >
-                            <Download className="h-4 w-4 text-sky-600" />
+                            {downloadingTripId === trip.id ? (
+                              <Loader2 className="h-4 w-4 text-sky-600 animate-spin" />
+                            ) : (
+                              <Download className="h-4 w-4 text-sky-600" />
+                            )}
                           </Button>
                           <Button
                             variant="ghost"
@@ -518,7 +723,7 @@ export default function TripsPage() {
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-12">
+                    <TableCell colSpan={11} className="text-center py-12">
                       <Plane className="h-12 w-12 text-teal-200 mx-auto mb-3" />
                       <p className="text-muted-foreground">No trips found</p>
                       <p className="text-xs text-muted-foreground mt-1">Plan your first adventure!</p>
@@ -668,80 +873,313 @@ export default function TripsPage() {
                         ...formData,
                         emiEnabled: checked,
                         emiMonths: checked ? formData.emiMonths : null,
+                        emiType: checked ? formData.emiType : "MONTHLY",
+                        emiSchedule: checked ? formData.emiSchedule : null,
                       })
                     }
                   />
                 </div>
 
                 {formData.emiEnabled && (
-                  <div className="space-y-3">
-                    <Label>Number of Months</Label>
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant={formData.emiMonths === 3 ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => {
-                          setFormData({ ...formData, emiMonths: 3 });
-                          setCustomEmiMonths("");
-                        }}
-                        className={formData.emiMonths === 3 ? "bg-purple-600 hover:bg-purple-700" : ""}
-                      >
-                        3 Months
-                      </Button>
-                      <Button
-                        type="button"
-                        variant={formData.emiMonths === 4 ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => {
-                          setFormData({ ...formData, emiMonths: 4 });
-                          setCustomEmiMonths("");
-                        }}
-                        className={formData.emiMonths === 4 ? "bg-purple-600 hover:bg-purple-700" : ""}
-                      >
-                        4 Months
-                      </Button>
-                      <Button
-                        type="button"
-                        variant={formData.emiMonths !== 3 && formData.emiMonths !== 4 && formData.emiMonths ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => {
-                          if (customEmiMonths) {
-                            setFormData({ ...formData, emiMonths: parseInt(customEmiMonths) || null });
-                          } else {
-                            setFormData({ ...formData, emiMonths: null });
-                          }
-                        }}
-                        className={formData.emiMonths !== 3 && formData.emiMonths !== 4 && formData.emiMonths ? "bg-purple-600 hover:bg-purple-700" : ""}
-                      >
-                        Custom
-                      </Button>
+                  <div className="space-y-4">
+                    {/* EMI Type Selection */}
+                    <div className="space-y-2">
+                      <Label>Payment Schedule Type</Label>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          variant={formData.emiType === "MONTHLY" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => {
+                            setFormData({ ...formData, emiType: "MONTHLY", emiSchedule: null });
+                          }}
+                          className={formData.emiType === "MONTHLY" ? "bg-purple-600 hover:bg-purple-700" : ""}
+                        >
+                          <Calendar className="h-4 w-4 mr-1" />
+                          Monthly
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={formData.emiType === "CUSTOM_DATEWISE" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => {
+                            setFormData({ ...formData, emiType: "CUSTOM_DATEWISE", emiMonths: null });
+                            setCustomEmiMonths("");
+                          }}
+                          className={formData.emiType === "CUSTOM_DATEWISE" ? "bg-purple-600 hover:bg-purple-700" : ""}
+                        >
+                          <CalendarDays className="h-4 w-4 mr-1" />
+                          Custom - Date wise
+                        </Button>
+                      </div>
                     </div>
 
-                    {(formData.emiMonths !== 3 && formData.emiMonths !== 4) || customEmiMonths ? (
-                      <div className="flex items-center gap-2">
-                        <Input
-                          type="number"
-                          min="1"
-                          max="24"
-                          placeholder="Enter months (1-24)"
-                          value={customEmiMonths}
-                          onChange={(e) => {
-                            setCustomEmiMonths(e.target.value);
-                            const months = parseInt(e.target.value);
-                            if (months >= 1 && months <= 24) {
-                              setFormData({ ...formData, emiMonths: months });
-                            }
-                          }}
-                          className="w-40"
-                        />
-                        <span className="text-sm text-muted-foreground">months</span>
-                      </div>
-                    ) : null}
+                    {/* Monthly EMI Options */}
+                    {formData.emiType === "MONTHLY" && (
+                      <div className="space-y-3">
+                        <Label>Number of Months</Label>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            variant={formData.emiMonths === 3 ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => {
+                              setFormData({ ...formData, emiMonths: 3 });
+                              setCustomEmiMonths("");
+                            }}
+                            className={formData.emiMonths === 3 ? "bg-purple-600 hover:bg-purple-700" : ""}
+                          >
+                            3 Months
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={formData.emiMonths === 4 ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => {
+                              setFormData({ ...formData, emiMonths: 4 });
+                              setCustomEmiMonths("");
+                            }}
+                            className={formData.emiMonths === 4 ? "bg-purple-600 hover:bg-purple-700" : ""}
+                          >
+                            4 Months
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={formData.emiMonths !== 3 && formData.emiMonths !== 4 && formData.emiMonths ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => {
+                              if (customEmiMonths) {
+                                setFormData({ ...formData, emiMonths: parseInt(customEmiMonths) || null });
+                              } else {
+                                setFormData({ ...formData, emiMonths: null });
+                              }
+                            }}
+                            className={formData.emiMonths !== 3 && formData.emiMonths !== 4 && formData.emiMonths ? "bg-purple-600 hover:bg-purple-700" : ""}
+                          >
+                            Custom
+                          </Button>
+                        </div>
 
-                    {formData.emiMonths && formData.costPerStudent > 0 && (
-                      <div className="text-sm text-purple-700 bg-purple-100 p-2 rounded">
-                        Monthly payment: {formatCurrency(formData.costPerStudent / formData.emiMonths, formData.currency || "USD")} x {formData.emiMonths} months
+                        {(formData.emiMonths !== 3 && formData.emiMonths !== 4) || customEmiMonths ? (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              type="number"
+                              min="1"
+                              max="24"
+                              placeholder="Enter months (1-24)"
+                              value={customEmiMonths}
+                              onChange={(e) => {
+                                setCustomEmiMonths(e.target.value);
+                                const months = parseInt(e.target.value);
+                                if (months >= 1 && months <= 24) {
+                                  setFormData({ ...formData, emiMonths: months });
+                                }
+                              }}
+                              className="w-40"
+                            />
+                            <span className="text-sm text-muted-foreground">months</span>
+                          </div>
+                        ) : null}
+
+                        {formData.emiMonths && formData.costPerStudent > 0 && (
+                          <div className="text-sm text-purple-700 bg-purple-100 p-2 rounded">
+                            Monthly payment: {formatCurrency(formData.costPerStudent / formData.emiMonths, formData.currency || "USD")} x {formData.emiMonths} months
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Custom Date-wise EMI Options */}
+                    {formData.emiType === "CUSTOM_DATEWISE" && (
+                      <div className="space-y-4">
+                        {/* Mode Selection */}
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            variant={dateWiseMode === "manual" ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setDateWiseMode("manual")}
+                            className={dateWiseMode === "manual" ? "bg-indigo-600 hover:bg-indigo-700" : ""}
+                          >
+                            Manual Entry
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={dateWiseMode === "auto" ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setDateWiseMode("auto")}
+                            className={dateWiseMode === "auto" ? "bg-indigo-600 hover:bg-indigo-700" : ""}
+                          >
+                            Auto Generate
+                          </Button>
+                        </div>
+
+                        {/* Manual Entry Mode */}
+                        {dateWiseMode === "manual" && (
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between">
+                              <Label>Payment Schedule</Label>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const newSchedule = [...manualSchedule, { date: "", amount: 0 }];
+                                  setManualSchedule(newSchedule);
+                                  setFormData({ ...formData, emiSchedule: newSchedule });
+                                }}
+                              >
+                                <Plus className="h-4 w-4 mr-1" />
+                                Add Installment
+                              </Button>
+                            </div>
+
+                            {manualSchedule.length === 0 && (
+                              <p className="text-sm text-muted-foreground text-center py-4">
+                                No installments added yet. Click "Add Installment" to create a payment schedule.
+                              </p>
+                            )}
+
+                            {manualSchedule.map((item, index) => (
+                              <div key={index} className="flex gap-2 items-center bg-white p-2 rounded border">
+                                <span className="text-sm font-medium text-gray-500 w-6">{index + 1}.</span>
+                                <Input
+                                  type="date"
+                                  value={item.date}
+                                  onChange={(e) => {
+                                    const newSchedule = [...manualSchedule];
+                                    newSchedule[index].date = e.target.value;
+                                    setManualSchedule(newSchedule);
+                                    setFormData({ ...formData, emiSchedule: newSchedule });
+                                  }}
+                                  className="flex-1"
+                                />
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  placeholder="Amount"
+                                  value={item.amount || ""}
+                                  onChange={(e) => {
+                                    const newSchedule = [...manualSchedule];
+                                    newSchedule[index].amount = parseFloat(e.target.value) || 0;
+                                    setManualSchedule(newSchedule);
+                                    setFormData({ ...formData, emiSchedule: newSchedule });
+                                  }}
+                                  className="w-28"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => {
+                                    const newSchedule = manualSchedule.filter((_, i) => i !== index);
+                                    setManualSchedule(newSchedule);
+                                    setFormData({ ...formData, emiSchedule: newSchedule.length > 0 ? newSchedule : null });
+                                  }}
+                                  className="hover:bg-rose-100"
+                                >
+                                  <Trash className="h-4 w-4 text-rose-500" />
+                                </Button>
+                              </div>
+                            ))}
+
+                            {manualSchedule.length > 0 && (
+                              <div className="text-sm bg-purple-100 p-2 rounded space-y-1">
+                                <div className="flex justify-between text-purple-700">
+                                  <span>Total scheduled:</span>
+                                  <span className="font-medium">
+                                    {formatCurrency(manualSchedule.reduce((sum, item) => sum + (item.amount || 0), 0), formData.currency || "USD")}
+                                  </span>
+                                </div>
+                                {formData.costPerStudent > 0 && (
+                                  <div className="flex justify-between text-purple-700">
+                                    <span>Remaining:</span>
+                                    <span className={`font-medium ${formData.costPerStudent - manualSchedule.reduce((sum, item) => sum + (item.amount || 0), 0) !== 0 ? "text-amber-600" : "text-emerald-600"}`}>
+                                      {formatCurrency(formData.costPerStudent - manualSchedule.reduce((sum, item) => sum + (item.amount || 0), 0), formData.currency || "USD")}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Auto Generate Mode */}
+                        {dateWiseMode === "auto" && (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-3 gap-2">
+                              <div className="space-y-1">
+                                <Label className="text-xs">Installments</Label>
+                                <Input
+                                  type="number"
+                                  min="2"
+                                  max="12"
+                                  value={autoInstallments}
+                                  onChange={(e) => setAutoInstallments(parseInt(e.target.value) || 3)}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Interval (days)</Label>
+                                <Input
+                                  type="number"
+                                  min="1"
+                                  max="90"
+                                  value={autoIntervalDays}
+                                  onChange={(e) => setAutoIntervalDays(parseInt(e.target.value) || 7)}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Start Date</Label>
+                                <Input
+                                  type="date"
+                                  value={autoStartDate}
+                                  onChange={(e) => setAutoStartDate(e.target.value)}
+                                />
+                              </div>
+                            </div>
+
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="w-full"
+                              disabled={!autoStartDate || formData.costPerStudent <= 0}
+                              onClick={() => {
+                                const amountPerInstallment = formData.costPerStudent / autoInstallments;
+                                const schedule: EmiScheduleItem[] = [];
+                                const startDate = new Date(autoStartDate);
+
+                                for (let i = 0; i < autoInstallments; i++) {
+                                  const date = new Date(startDate);
+                                  date.setDate(date.getDate() + (i * autoIntervalDays));
+                                  schedule.push({
+                                    date: date.toISOString().split("T")[0],
+                                    amount: Math.round(amountPerInstallment * 100) / 100,
+                                  });
+                                }
+
+                                // Adjust last payment to account for rounding
+                                const totalScheduled = schedule.reduce((sum, item) => sum + item.amount, 0);
+                                if (schedule.length > 0 && totalScheduled !== formData.costPerStudent) {
+                                  schedule[schedule.length - 1].amount += formData.costPerStudent - totalScheduled;
+                                  schedule[schedule.length - 1].amount = Math.round(schedule[schedule.length - 1].amount * 100) / 100;
+                                }
+
+                                setManualSchedule(schedule);
+                                setFormData({ ...formData, emiSchedule: schedule });
+                                setDateWiseMode("manual"); // Switch to manual to show/edit the generated schedule
+                              }}
+                            >
+                              Generate Schedule
+                            </Button>
+
+                            {formData.costPerStudent > 0 && autoInstallments > 0 && (
+                              <div className="text-sm text-purple-700 bg-purple-100 p-2 rounded">
+                                {formatCurrency(formData.costPerStudent / autoInstallments, formData.currency || "USD")} x {autoInstallments} installments, every {autoIntervalDays} days
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
